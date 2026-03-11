@@ -1,0 +1,709 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   dag-view.css  —  Metaflow DAG Webview Styles
+   Uses VS Code CSS custom properties so it respects the active theme.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* ── Design tokens ─────────────────────────────────────────────────────────── */
+:root {
+  --mf-accent:        var(--vscode-focusBorder,              #007acc);
+  --mf-accent-bright: var(--vscode-button-background,        #0e639c);
+  --mf-edge:          var(--vscode-editorWidget-border,      #555);
+  --mf-warning:       var(--vscode-editorWarning-foreground, #cca700);
+  --mf-info:          var(--vscode-editorInfo-foreground,    #75beff);
+  --mf-success:       #4ec94c;
+  --mf-error:         var(--vscode-errorForeground,          #f44747);
+  --mf-running-col:   #0e70c0;
+  --mf-badge-bg:      var(--vscode-badge-background,         #4d4d4d);
+  --mf-badge-text:    var(--vscode-badge-foreground,         #cccccc);
+
+  /* Node fill/stroke per status */
+  --mf-node-fill-idle:    var(--vscode-editor-background);
+  --mf-node-stroke-idle:  var(--mf-accent);
+  --mf-node-text-idle:    var(--vscode-foreground);
+
+  --mf-node-fill-running:   color-mix(in srgb, var(--mf-running-col) 14%, transparent);
+  --mf-node-stroke-running: var(--mf-running-col);
+  --mf-node-text-running:   var(--mf-running-col);
+
+  --mf-node-fill-success:   color-mix(in srgb, var(--mf-success) 14%, transparent);
+  --mf-node-stroke-success: var(--mf-success);
+  --mf-node-text-success:   var(--mf-success);
+
+  --mf-node-fill-failed:    color-mix(in srgb, var(--mf-error) 14%, transparent);
+  --mf-node-stroke-failed:  var(--mf-error);
+  --mf-node-text-failed:    var(--mf-error);
+
+  /* Status-ring dot colour per state */
+  --mf-status-idle:    var(--mf-badge-bg);
+  --mf-status-running: var(--mf-running-col);
+  --mf-status-success: var(--mf-success);
+  --mf-status-failed:  var(--mf-error);
+}
+
+/* ── Reset & base ──────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--vscode-font-family, 'Segoe UI', system-ui, sans-serif);
+  font-size:   var(--vscode-font-size, 13px);
+  color:       var(--vscode-foreground);
+  background:  var(--vscode-editor-background);
+  overflow:    hidden;
+  height:      100vh;
+}
+
+/* ── App shell ─────────────────────────────────────────────────────────────── */
+.app-shell {
+  display:        flex;
+  flex-direction: column;
+  height:         100vh;
+  overflow:       hidden;
+  position:       relative;
+}
+
+/* ── Toolbar ───────────────────────────────────────────────────────────────── */
+.toolbar {
+  display:         flex;
+  align-items:     center;
+  justify-content: space-between;
+  padding:         6px 12px;
+  background:      var(--vscode-sideBar-background, var(--vscode-editor-background));
+  border-bottom:   1px solid var(--vscode-panel-border, #454545);
+  gap:             8px;
+  flex-shrink:     0;
+  min-height:      38px;
+}
+
+.toolbar-left, .toolbar-right {
+  display:     flex;
+  align-items: center;
+  gap:         8px;
+  flex-wrap:   wrap;
+}
+
+.flow-name {
+  font-weight: 600;
+  font-size:   14px;
+  color:       var(--vscode-foreground);
+}
+
+.run-badge {
+  padding:       2px 8px;
+  border-radius: 100px;
+  font-size:     11px;
+  font-weight:   500;
+  border:        1px solid currentColor;
+}
+.run-badge.success { color: var(--mf-success);     border-color: var(--mf-success);     background: var(--mf-node-fill-success); }
+.run-badge.failed  { color: var(--mf-error);       border-color: var(--mf-error);       background: var(--mf-node-fill-failed); }
+.run-badge.running { color: var(--mf-running-col); border-color: var(--mf-running-col); background: var(--mf-node-fill-running); }
+
+/* Live indicator */
+.live-badge {
+  display:       flex;
+  align-items:   center;
+  gap:           5px;
+  padding:       2px 8px;
+  border-radius: 100px;
+  font-size:     10px;
+  font-weight:   700;
+  letter-spacing: 0.06em;
+  color:         var(--mf-success);
+  border:        1px solid var(--mf-success);
+  background:    var(--mf-node-fill-success);
+}
+.live-dot {
+  width:         7px;
+  height:        7px;
+  border-radius: 50%;
+  background:    var(--mf-success);
+  animation:     livepulse 1s ease-in-out infinite;
+}
+@keyframes livepulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.3; transform: scale(0.7); }
+}
+
+.step-count {
+  font-size: 11px;
+  color:     var(--vscode-descriptionForeground);
+}
+
+.zoom-controls {
+  display:     flex;
+  align-items: center;
+  gap:         2px;
+}
+.zoom-controls button {
+  background:    transparent;
+  color:         var(--vscode-foreground);
+  border:        1px solid var(--vscode-panel-border, #454545);
+  border-radius: 3px;
+  padding:       2px 7px;
+  cursor:        pointer;
+  font-size:     13px;
+  line-height:   1.4;
+}
+.zoom-controls button:hover { background: var(--vscode-list-hoverBackground, #2a2d2e); }
+.zoom-controls span {
+  min-width: 38px;
+  text-align: center;
+  font-size:  11px;
+  color:      var(--vscode-descriptionForeground);
+}
+
+/* ── Parameters bar ────────────────────────────────────────────────────────── */
+.params-bar {
+  display:     flex;
+  align-items: center;
+  flex-wrap:   wrap;
+  gap:         6px;
+  padding:     5px 12px;
+  background:  var(--vscode-sideBarSectionHeader-background, #252526);
+  border-bottom: 1px solid var(--vscode-panel-border, #454545);
+  font-size:   11px;
+  flex-shrink: 0;
+}
+.params-label {
+  font-weight: 600;
+  color:       var(--vscode-descriptionForeground);
+}
+.param-chip {
+  display:       inline-flex;
+  align-items:   center;
+  gap:           3px;
+  padding:       1px 7px;
+  border-radius: 100px;
+  background:    var(--mf-badge-bg);
+  color:         var(--mf-badge-text);
+  border:        1px solid var(--vscode-panel-border, #454545);
+  cursor:        default;
+}
+.param-chip:hover { border-color: var(--mf-accent); }
+.param-default { color: var(--vscode-descriptionForeground); }
+
+/* ── Canvas ────────────────────────────────────────────────────────────────── */
+.canvas-area {
+  flex:             1;
+  overflow:         auto;
+  padding:          20px;
+  display:          flex;
+  justify-content:  center;
+  transform-origin: top center;
+  /* Allow nodes to be dragged freely */
+  cursor:           default;
+}
+
+.dag-svg {
+  overflow: visible;
+  display:  block;
+}
+
+/* ── Nodes (SVG) ───────────────────────────────────────────────────────────── */
+.step-node { user-select: none; }
+.step-node:hover .node-bg { filter: brightness(1.12); }
+
+/* Transition fill/stroke colour smoothly when run status changes */
+.node-bg {
+  transition: fill 0.4s ease, stroke 0.4s ease;
+  filter: url(#nshadow);
+}
+
+/* ── Edges (SVG) ───────────────────────────────────────────────────────────── */
+.edge-path {
+  transition: stroke 0.3s ease;
+}
+
+/* ── Loading / error / empty ───────────────────────────────────────────────── */
+.loading-state, .error-state, .empty-state {
+  display:         flex;
+  flex-direction:  column;
+  align-items:     center;
+  justify-content: center;
+  flex:            1;
+  gap:             12px;
+  color:           var(--vscode-descriptionForeground);
+  padding:         40px;
+  text-align:      center;
+}
+.loading { padding: 20px; color: var(--vscode-descriptionForeground); font-style: italic; }
+.spinner {
+  width:         32px;
+  height:        32px;
+  border:        3px solid var(--vscode-panel-border, #454545);
+  border-top:    3px solid var(--mf-accent);
+  border-radius: 50%;
+  animation:     spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.error-icon  { font-size: 32px; color: var(--mf-error); }
+.error-state h3 { font-weight: 600; color: var(--vscode-foreground); }
+.error-message {
+  background:    var(--vscode-textBlockQuote-background, #1e1e1e);
+  border:        1px solid var(--mf-error);
+  border-radius: 4px;
+  padding:       10px 14px;
+  font-size:     11px;
+  color:         var(--mf-error);
+  max-width:     480px;
+  white-space:   pre-wrap;
+  word-break:    break-word;
+  text-align:    left;
+}
+.empty-icon { font-size: 36px; opacity: 0.4; }
+.empty-state code { background: var(--vscode-textCodeBlock-background, #1e1e1e); padding: 1px 4px; border-radius: 3px; font-size: 12px; }
+
+/* ── Step detail panel ─────────────────────────────────────────────────────── */
+.step-detail {
+  position:      absolute;
+  bottom:        48px;
+  right:         12px;
+  width:         286px;
+  background:    var(--vscode-editorWidget-background, #252526);
+  border:        1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 6px;
+  box-shadow:    0 4px 24px rgba(0,0,0,0.4);
+  padding:       12px 14px;
+  z-index:       200;
+  display:       flex;
+  flex-direction: column;
+  gap:           8px;
+}
+.step-detail-header {
+  display:         flex;
+  align-items:     center;
+  justify-content: space-between;
+}
+.step-detail-name {
+  font-weight: 600;
+  font-size:   14px;
+  color:       var(--vscode-foreground);
+}
+.icon-btn {
+  background:    transparent;
+  border:        none;
+  cursor:        pointer;
+  color:         var(--vscode-descriptionForeground);
+  font-size:     14px;
+  padding:       2px 4px;
+  border-radius: 3px;
+}
+.icon-btn:hover { color: var(--vscode-foreground); background: var(--vscode-list-hoverBackground); }
+
+.step-docstring {
+  font-size:  11px;
+  color:      var(--vscode-descriptionForeground);
+  font-style: italic;
+  line-height: 1.4;
+}
+.step-meta-row {
+  display:     flex;
+  gap:         8px;
+  font-size:   12px;
+  align-items: baseline;
+}
+.meta-label { font-weight: 600; min-width: 72px; color: var(--vscode-descriptionForeground); }
+.meta-value { color: var(--vscode-foreground); }
+.status-success { color: var(--mf-success);     font-weight: 500; }
+.status-failed  { color: var(--mf-error);       font-weight: 500; }
+.status-running { color: var(--mf-running-col); font-weight: 500; }
+.status-idle    { color: var(--vscode-descriptionForeground); }
+
+.step-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.action-btn {
+  flex:          1;
+  padding:       5px 10px;
+  border-radius: 4px;
+  border:        1px solid var(--vscode-panel-border, #454545);
+  cursor:        pointer;
+  font-size:     12px;
+  font-family:   inherit;
+  background:    transparent;
+  color:         var(--vscode-foreground);
+  white-space:   nowrap;
+}
+.action-btn:hover { background: var(--vscode-list-hoverBackground, #2a2d2e); }
+.action-btn.primary {
+  background:   var(--vscode-button-background, #0e639c);
+  color:        var(--vscode-button-foreground, #fff);
+  border-color: transparent;
+}
+.action-btn.primary:hover { background: var(--vscode-button-hoverBackground, #1177bb); }
+
+/* ── Legend ────────────────────────────────────────────────────────────────── */
+.legend {
+  display:     flex;
+  align-items: center;
+  gap:         12px;
+  padding:     6px 14px;
+  font-size:   11px;
+  color:       var(--vscode-descriptionForeground);
+  border-top:  1px solid var(--vscode-panel-border, #454545);
+  flex-shrink: 0;
+  flex-wrap:   wrap;
+}
+.legend-item { display: flex; align-items: center; gap: 5px; }
+.legend-line {
+  display:       inline-block;
+  width:         22px;
+  height:        2px;
+  border-radius: 1px;
+}
+.legend-line.linear  { background: var(--mf-edge); }
+.legend-line.branch  { background: var(--mf-warning); }
+.legend-line.foreach { background: var(--mf-info); }
+.legend-dot {
+  display:       inline-block;
+  width:         10px;
+  height:        10px;
+  border-radius: 50%;
+  border:        2px solid currentColor;
+}
+.legend-dot.success { color: var(--mf-success); }
+.legend-dot.failed  { color: var(--mf-error); }
+.legend-dot.running { color: var(--mf-running-col); }
+.legend-sep  { flex: 1; }
+.legend-hint { font-style: italic; opacity: 0.6; }
+
+
+/* ── Design tokens bridging VS Code theme vars ─────────────────────────────── */
+:root {
+  --mf-accent:        var(--vscode-focusBorder,           #007acc);
+  --mf-accent-bright: var(--vscode-button-background,     #0e639c);
+  --mf-edge:          var(--vscode-editorWidget-border,   #454545);
+  --mf-warning:       var(--vscode-editorWarning-foreground, #cca700);
+  --mf-info:          var(--vscode-editorInfo-foreground,    #75beff);
+  --mf-success:       var(--vscode-terminal-ansiGreen,    #4ec94c);
+  --mf-success-bg:    color-mix(in srgb, var(--mf-success) 12%, transparent);
+  --mf-error:         var(--vscode-errorForeground,       #f44747);
+  --mf-error-bg:      color-mix(in srgb, var(--mf-error)   12%, transparent);
+  --mf-running:       var(--vscode-progressBar-background, #0e70c0);
+  --mf-running-bg:    color-mix(in srgb, var(--mf-running)  12%, transparent);
+  --mf-badge-bg:      var(--vscode-badge-background,      #4d4d4d);
+  --mf-badge-text:    var(--vscode-badge-foreground,      #cccccc);
+}
+
+/* ── Reset & base ───────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--vscode-font-family, 'Segoe UI', system-ui, sans-serif);
+  font-size:   var(--vscode-font-size, 13px);
+  color:       var(--vscode-foreground);
+  background:  var(--vscode-editor-background);
+  overflow:    hidden;
+  height:      100vh;
+}
+
+/* ── App shell ──────────────────────────────────────────────────────────────── */
+.app-shell {
+  display:        flex;
+  flex-direction: column;
+  height:         100vh;
+  overflow:       hidden;
+}
+
+/* ── Toolbar ─────────────────────────────────────────────────────────────────── */
+.toolbar {
+  display:         flex;
+  align-items:     center;
+  justify-content: space-between;
+  padding:         6px 12px;
+  background:      var(--vscode-sideBar-background, var(--vscode-editor-background));
+  border-bottom:   1px solid var(--vscode-panel-border, #454545);
+  gap:             8px;
+  flex-shrink:     0;
+  min-height:      38px;
+}
+
+.toolbar-left, .toolbar-right {
+  display:     flex;
+  align-items: center;
+  gap:         8px;
+  flex-wrap:   wrap;
+}
+
+.flow-name {
+  font-weight: 600;
+  font-size:   14px;
+  color:       var(--vscode-foreground);
+}
+
+.run-badge {
+  padding:       2px 8px;
+  border-radius: 100px;
+  font-size:     11px;
+  font-weight:   500;
+  border:        1px solid currentColor;
+}
+.run-badge.success { color: var(--mf-success); border-color: var(--mf-success); background: var(--mf-success-bg); }
+.run-badge.failed  { color: var(--mf-error);   border-color: var(--mf-error);   background: var(--mf-error-bg); }
+.run-badge.running { color: var(--mf-running);  border-color: var(--mf-running);  background: var(--mf-running-bg); }
+
+.step-count {
+  font-size: 11px;
+  color:     var(--vscode-descriptionForeground);
+}
+
+.zoom-controls {
+  display:     flex;
+  align-items: center;
+  gap:         2px;
+}
+
+.zoom-controls button {
+  background:    var(--vscode-button-secondaryBackground, transparent);
+  color:         var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  border:        1px solid var(--vscode-button-border, #454545);
+  border-radius: 3px;
+  padding:       2px 6px;
+  cursor:        pointer;
+  font-size:     13px;
+  line-height:   1.4;
+}
+.zoom-controls button:hover {
+  background: var(--vscode-button-secondaryHoverBackground, #3c3c3c);
+}
+.zoom-controls span {
+  min-width: 38px;
+  text-align: center;
+  font-size:  11px;
+  color:      var(--vscode-descriptionForeground);
+}
+
+/* ── Parameters bar ────────────────────────────────────────────────────────── */
+.params-bar {
+  display:     flex;
+  align-items: center;
+  flex-wrap:   wrap;
+  gap:         6px;
+  padding:     5px 12px;
+  background:  var(--vscode-sideBarSectionHeader-background, #252526);
+  border-bottom: 1px solid var(--vscode-panel-border, #454545);
+  font-size:   11px;
+  flex-shrink: 0;
+}
+
+.params-label {
+  font-weight: 600;
+  color:       var(--vscode-descriptionForeground);
+}
+
+.param-chip {
+  display:       inline-flex;
+  align-items:   center;
+  gap:           3px;
+  padding:       1px 7px;
+  border-radius: 100px;
+  background:    var(--mf-badge-bg);
+  color:         var(--mf-badge-text);
+  border:        1px solid var(--vscode-panel-border, #454545);
+  cursor:        default;
+}
+.param-chip:hover { border-color: var(--mf-accent); }
+.param-default { color: var(--vscode-descriptionForeground); margin-left: 2px; }
+
+/* ── Canvas ──────────────────────────────────────────────────────────────────── */
+.canvas-area {
+  flex:       1;
+  overflow:   auto;
+  padding:    20px;
+  display:    flex;
+  justify-content: center;
+  transform-origin: top center;
+}
+
+.dag-svg {
+  overflow: visible;
+  display:  block;
+}
+
+/* ── Loading / error / empty states ─────────────────────────────────────────── */
+.loading-state, .error-state, .empty-state {
+  display:         flex;
+  flex-direction:  column;
+  align-items:     center;
+  justify-content: center;
+  flex:            1;
+  gap:             12px;
+  color:           var(--vscode-descriptionForeground);
+  padding:         40px;
+  text-align:      center;
+}
+
+.loading {
+  padding: 20px;
+  color:   var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+.spinner {
+  width:         32px;
+  height:        32px;
+  border:        3px solid var(--vscode-panel-border, #454545);
+  border-top:    3px solid var(--mf-accent);
+  border-radius: 50%;
+  animation:     spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.error-icon {
+  font-size: 32px;
+  color:     var(--mf-error);
+}
+
+.error-state h3 {
+  font-weight: 600;
+  color:       var(--vscode-foreground);
+}
+
+.error-message {
+  background:    var(--vscode-textBlockQuote-background, #1e1e1e);
+  border:        1px solid var(--mf-error);
+  border-radius: 4px;
+  padding:       10px 14px;
+  font-size:     11px;
+  color:         var(--mf-error);
+  max-width:     480px;
+  white-space:   pre-wrap;
+  word-break:    break-word;
+  text-align:    left;
+}
+
+.empty-icon { font-size: 36px; opacity: 0.4; }
+.empty-state code {
+  background:    var(--vscode-textCodeBlock-background, #1e1e1e);
+  padding:       1px 4px;
+  border-radius: 3px;
+  font-size:     12px;
+}
+
+/* ── Step detail panel ───────────────────────────────────────────────────────── */
+.step-detail {
+  position:      absolute;
+  bottom:        48px;
+  right:         12px;
+  width:         280px;
+  background:    var(--vscode-editorWidget-background, #252526);
+  border:        1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 6px;
+  box-shadow:    0 4px 20px rgba(0,0,0,0.35);
+  padding:       12px 14px;
+  z-index:       100;
+  display:       flex;
+  flex-direction: column;
+  gap:           8px;
+}
+
+.step-detail-header {
+  display:         flex;
+  align-items:     center;
+  justify-content: space-between;
+}
+
+.step-detail-name {
+  font-weight: 600;
+  font-size:   14px;
+  color:       var(--vscode-foreground);
+}
+
+.icon-btn {
+  background:    transparent;
+  border:        none;
+  cursor:        pointer;
+  color:         var(--vscode-descriptionForeground);
+  font-size:     14px;
+  padding:       2px 4px;
+  border-radius: 3px;
+}
+.icon-btn:hover { color: var(--vscode-foreground); background: var(--vscode-list-hoverBackground); }
+
+.step-docstring {
+  font-size:  11px;
+  color:      var(--vscode-descriptionForeground);
+  font-style: italic;
+  line-height: 1.4;
+}
+
+.step-meta-row {
+  display:     flex;
+  gap:         8px;
+  font-size:   12px;
+  align-items: baseline;
+}
+.meta-label {
+  font-weight: 600;
+  min-width:   72px;
+  color:       var(--vscode-descriptionForeground);
+}
+.meta-value { color: var(--vscode-foreground); }
+.status-ok      { color: var(--mf-success); font-weight: 500; }
+.status-fail    { color: var(--mf-error);   font-weight: 500; }
+.status-running { color: var(--mf-running); font-weight: 500; }
+
+.step-actions {
+  display:   flex;
+  gap:       6px;
+  flex-wrap: wrap;
+}
+
+.action-btn {
+  flex:          1;
+  padding:       5px 10px;
+  border-radius: 4px;
+  border:        1px solid var(--vscode-button-border, #454545);
+  cursor:        pointer;
+  font-size:     12px;
+  font-family:   inherit;
+  background:    var(--vscode-button-secondaryBackground, transparent);
+  color:         var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  white-space:   nowrap;
+}
+.action-btn:hover { background: var(--vscode-button-secondaryHoverBackground, #3c3c3c); }
+.action-btn.primary {
+  background: var(--vscode-button-background, #0e639c);
+  color:      var(--vscode-button-foreground, #fff);
+  border-color: transparent;
+}
+.action-btn.primary:hover { background: var(--vscode-button-hoverBackground, #1177bb); }
+
+/* ── Legend ──────────────────────────────────────────────────────────────────── */
+.legend {
+  display:     flex;
+  align-items: center;
+  gap:         12px;
+  padding:     6px 14px;
+  font-size:   11px;
+  color:       var(--vscode-descriptionForeground);
+  border-top:  1px solid var(--vscode-panel-border, #454545);
+  flex-shrink: 0;
+  flex-wrap:   wrap;
+}
+
+.legend-item {
+  display:     flex;
+  align-items: center;
+  gap:         5px;
+}
+
+.legend-line {
+  display:       inline-block;
+  width:         22px;
+  height:        2px;
+  border-radius: 1px;
+}
+.legend-line.linear  { background: var(--mf-edge); }
+.legend-line.branch  { background: var(--mf-warning); }
+.legend-line.foreach { background: var(--mf-info); border-top: 2px dashed var(--mf-info); height: 0; }
+
+.legend-dot {
+  display:       inline-block;
+  width:         10px;
+  height:        10px;
+  border-radius: 50%;
+  border:        2px solid currentColor;
+}
+.legend-dot.success { color: var(--mf-success); }
+.legend-dot.failed  { color: var(--mf-error); }
+.legend-dot.running { color: var(--mf-running); }

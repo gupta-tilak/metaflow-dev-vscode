@@ -1,13 +1,17 @@
 {
   "name": "metaflow-dev",
-  "displayName": "Run and Spin Metaflow",
-  "version": "0.0.7",
+  "displayName": "Metaflow Developer Tools",
+  "description": "Visual DAG viewer, diagnostics, and one-click debugging for Metaflow flows",
+  "version": "0.1.0",
   "publisher": "local",
   "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages", "Visualization", "Debuggers"],
+  "keywords": ["metaflow", "dag", "workflow", "mlops", "data science"],
   "activationEvents": [
     "onLanguage:python",
     "onCommand:extension.runPythonFunction",
-    "onCommand:extension.spinPythonFunction"
+    "onCommand:extension.spinPythonFunction",
+    "onCommand:metaflow.openDagView"
   ],
   "repository": {
     "type": "git",
@@ -18,24 +22,112 @@
     "commands": [
       {
         "command": "extension.runPythonFunction",
-        "title": "Run a flow"
+        "title": "Metaflow: Run Flow",
+        "category": "Metaflow"
       },
       {
         "command": "extension.spinPythonFunction",
-        "title": "Spin the current step"
+        "title": "Metaflow: Spin Step",
+        "category": "Metaflow"
+      },
+      {
+        "command": "metaflow.openDagView",
+        "title": "Metaflow: Open DAG Viewer",
+        "category": "Metaflow",
+        "icon": "$(type-hierarchy)"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "metaflow.openDagView",
+          "when": "resourceLangId == python",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "metaflow.openDagView",
+          "when": "resourceLangId == python",
+          "group": "metaflow"
+        },
+        {
+          "command": "extension.runPythonFunction",
+          "when": "resourceLangId == python",
+          "group": "metaflow"
+        },
+        {
+          "command": "extension.spinPythonFunction",
+          "when": "resourceLangId == python",
+          "group": "metaflow"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "extension.runPythonFunction",
         "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r",
         "when": "editorLangId == python"
       },
       {
         "command": "extension.spinPythonFunction",
         "key": "ctrl+alt+s",
+        "mac": "cmd+alt+s",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "metaflow.openDagView",
+        "key": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
         "when": "editorLangId == python"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Metaflow",
+      "properties": {
+        "metaflow.pythonPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the Python interpreter that has Metaflow installed. Leave empty to use VS Code's selected Python interpreter, then fall back to `python`. Example: `/home/user/.venv/bin/python`."
+        },
+        "metaflow.serviceUrl": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "URL of the Metaflow metadata service. When set, `METAFLOW_DEFAULT_METADATA=service` and `METAFLOW_SERVICE_URL` are injected into the runner terminal so runs appear in the UI. Example: `http://localhost:8080`."
+        },
+        "metaflow.dag.autoOpen": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically open the DAG viewer when a Metaflow flow file is opened."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p tsconfig.json",
+    "watch": "tsc -p tsconfig.json --watch",
+    "build:webview": "vite build",
+    "watch:webview": "vite build --watch",
+    "build": "npm run compile && npm run build:webview",
+    "vscode:prepublish": "npm run build",
+    "pretest": "npm run compile",
+    "lint": "eslint src --ext ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.80.0",
+    "@types/react": "^18.0.0",
+    "@types/react-dom": "^18.0.0",
+    "@types/d3": "^7.4.0",
+    "@vitejs/plugin-react": "^4.0.0",
+    "typescript": "^5.3.0",
+    "vite": "^5.2.0"
+  },
+  "dependencies": {
+    "d3": "^7.9.0",
+    "elkjs": "^0.9.3",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
   }
 }

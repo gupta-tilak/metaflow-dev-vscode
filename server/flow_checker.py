@@ -94,7 +94,8 @@ def _collect_steps(class_node):
     """Collect a StepInfo for every @step-decorated method in the class."""
     steps = {}  # name -> StepInfo
     for item in class_node.body:
-        if not isinstance(item, ast.FunctionDef):
+        # Accept both sync and async step methods (async def is valid in Metaflow)
+        if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         if not any(_is_step_decorator(d) for d in item.decorator_list):
             continue

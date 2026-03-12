@@ -12,6 +12,7 @@
     "onCommand:extension.runPythonFunction",
     "onCommand:extension.spinPythonFunction",
     "onCommand:metaflow.openDagView",
+    "onCommand:metaflow.openRunConfig",
     "onView:metaflowArtifactBrowser"
   ],
   "repository": {
@@ -35,6 +36,12 @@
           "id":               "metaflowArtifactBrowser",
           "name":             "Artifact Browser",
           "contextualTitle": "Metaflow Artifact Browser"
+        },
+        {
+          "id":              "metaflowRunConfig",
+          "name":            "Run Configuration",
+          "contextualTitle": "Metaflow Run Configuration",
+          "type":            "webview"
         }
       ]
     },
@@ -76,6 +83,12 @@
         "command": "metaflow.artifactBrowser.copyArtifactPath",
         "title": "Metaflow: Copy Artifact Path",
         "category": "Metaflow"
+      },
+      {
+        "command": "metaflow.openRunConfig",
+        "title": "Metaflow: Open Run Configuration",
+        "category": "Metaflow",
+        "icon": "$(play-circle)"
       }
     ],
     "menus": {
@@ -108,11 +121,21 @@
           "command": "metaflow.openDagView",
           "when": "resourceLangId == python",
           "group": "navigation"
+        },
+        {
+          "command": "metaflow.openRunConfig",
+          "when": "resourceLangId == python",
+          "group": "navigation"
         }
       ],
       "editor/context": [
         {
           "command": "metaflow.openDagView",
+          "when": "resourceLangId == python",
+          "group": "metaflow"
+        },
+        {
+          "command": "metaflow.openRunConfig",
           "when": "resourceLangId == python",
           "group": "metaflow"
         },
@@ -145,6 +168,12 @@
         "command": "metaflow.openDagView",
         "key": "ctrl+alt+d",
         "mac": "cmd+alt+d",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "metaflow.openRunConfig",
+        "key": "ctrl+alt+l",
+        "mac": "cmd+alt+l",
         "when": "editorLangId == python"
       }
     ],

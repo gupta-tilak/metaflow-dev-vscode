@@ -1,5 +1,6 @@
 const vscode   = require('vscode');
 const path     = require('path');
+const fs       = require('fs');
 const { spawn, execFile } = require('child_process');
 const readline = require('readline');
 
@@ -26,6 +27,12 @@ let serverExtraEnv  = {};
 let dagPanel         = null;
 let dagCurrentFile   = null;
 let dagDebounceTimer = null;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Run Configuration — WebviewViewProvider (sidebar) state
+// ─────────────────────────────────────────────────────────────────────────────
+/** @type {RunConfigViewProvider | null} */
+let runConfigProvider = null;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Python path resolution
@@ -275,7 +282,7 @@ function getDagWebviewHtml(webview, context) {
 </head>
 <body>
   <div id="root"></div>
-  <script nonce="${nonce}" src="${scriptUri}"></script>
+  <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
 }
@@ -285,6 +292,397 @@ function generateNonce() {
   let n = '';
   for (let i = 0; i < 32; i++) n += chars[Math.floor(Math.random() * chars.length)];
   return n;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Run Configuration — WebviewViewProvider  (sidebar tab)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class RunConfigViewProvider {
+  /**
+   * View ID that matches package.json `contributes.views.metaflow-sidebar[].id`.
+   * VS Code auto-creates the collapsible section in the sidebar.
+   */
+  static viewId = 'metaflowRunConfig';
+
+  /** @param {vscode.ExtensionContext} context */
+  constructor(context) {
+    this._extensionContext = context;
+    /** @type {vscode.WebviewView | null} */
+    this._view = null;
+  }
+
+  /**
+   * Called once by VS Code when the user first opens the sidebar section.
+   * @param {vscode.WebviewView} webviewView
+   */
+  resolveWebviewView(webviewView) {
+    this._view = webviewView;
+
+    webviewView.webview.options = {
+      enableScripts:      true,
+      localResourceRoots: [
+        vscode.Uri.file(path.join(this._extensionContext.extensionPath, 'media')),
+      ],
+    };
+
+    webviewView.webview.html = getRunWebviewHtml(
+      webviewView.webview,
+      this._extensionContext
+    );
+
+    webviewView.webview.onDidReceiveMessage(
+      (msg) => this._handleMessage(msg)
+    );
+
+    // Re-discover flows whenever the panel becomes visible after being hidden.
+    webviewView.onDidChangeVisibility(() => {
+      if (webviewView.visible) {
+        this._discoverAndSendFlows(null);
+      }
+    });
+  }
+
+  /** Send a message to the webview (no-op when the view is not yet resolved). */
+  postMessage(msg) {
+    this._view?.webview.postMessage(msg);
+  }
+
+  /**
+   * Discover flows and push them to the webview.
+   * @param {string|null} activeUri
+   */
+  async _discoverAndSendFlows(activeUri) {
+    const folders = vscode.workspace.workspaceFolders;
+    if (!folders || folders.length === 0) {
+      this.postMessage({ type: 'flows', flows: [], activeUri });
+      return;
+    }
+    try {
+      const result = await sendServerRequest(
+        'discover_flows',
+        { workspace_path: folders[0].uri.fsPath },
+        10_000
+      );
+      this.postMessage({
+        type:      'flows',
+        flows:     result.flows || [],
+        activeUri: activeUri,
+      });
+    } catch (_) {
+      this.postMessage({ type: 'flows', flows: [], activeUri });
+    }
+  }
+
+  /** Dispatch messages arriving from the React webview. */
+  async _handleMessage(msg) {
+    switch (msg.type) {
+
+      case 'ready': {
+        const activeUri =
+          vscode.window.activeTextEditor?.document?.languageId === 'python'
+            ? vscode.window.activeTextEditor.document.uri.fsPath
+            : null;
+        await this._discoverAndSendFlows(activeUri);
+        break;
+      }
+
+      case 'discoverFlows':
+        await this._discoverAndSendFlows(null);
+        break;
+
+      case 'getParameters': {
+        try {
+          const result = await sendServerRequest('get_parameters', { uri: msg.uri });
+          this.postMessage({
+            type: 'parameters', parameters: result.parameters || [], uri: msg.uri,
+          });
+        } catch (_) {
+          this.postMessage({ type: 'parameters', parameters: [], uri: msg.uri });
+        }
+        break;
+      }
+
+      case 'getBackendDecorators': {
+        try {
+          const result = await sendServerRequest('get_backend_decorators', { uri: msg.uri });
+          this.postMessage({
+            type: 'backendDecorators', decorators: result.decorators || [], uri: msg.uri,
+          });
+        } catch (_) {
+          this.postMessage({ type: 'backendDecorators', decorators: [], uri: msg.uri });
+        }
+        break;
+      }
+
+      case 'loadConfig':
+        this.postMessage({
+          type: 'savedConfig', config: loadRunConfig(msg.uri), uri: msg.uri,
+        });
+        break;
+
+      case 'saveConfig':
+        saveRunConfig(msg.uri, msg.config);
+        break;
+
+      case 'runFlow':
+        await launchFlow(msg, false, this._extensionContext, this);
+        break;
+
+      case 'debugFlow':
+        await launchFlow(msg, true, this._extensionContext, this);
+        break;
+
+      case 'openDagView': {
+        try {
+          const doc = await vscode.workspace.openTextDocument(msg.uri);
+          openDagPanel(doc, this._extensionContext);
+        } catch (err) {
+          vscode.window.showErrorMessage(`Metaflow: cannot open file — ${err.message}`);
+        }
+        break;
+      }
+
+      case 'openArtifactBrowser':
+        vscode.commands.executeCommand('metaflowArtifactBrowser.focus');
+        break;
+    }
+  }
+}
+
+/** Load the saved run config for a specific flow URI from .vscode/metaflow-run.json */
+function loadRunConfig(uri) {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders || folders.length === 0) return null;
+  const configPath = path.join(folders[0].uri.fsPath, '.vscode', 'metaflow-run.json');
+  try {
+    const raw     = fs.readFileSync(configPath, 'utf8');
+    const all     = JSON.parse(raw);
+    return all[uri] || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** Save the run config for a specific flow URI to .vscode/metaflow-run.json */
+function saveRunConfig(uri, config) {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders || folders.length === 0) return;
+  const vscodeDir  = path.join(folders[0].uri.fsPath, '.vscode');
+  const configPath = path.join(vscodeDir, 'metaflow-run.json');
+
+  let all = {};
+  try {
+    const raw = fs.readFileSync(configPath, 'utf8');
+    all = JSON.parse(raw);
+  } catch (_) { /* file may not exist yet */ }
+
+  all[uri] = config;
+
+  try {
+    fs.mkdirSync(vscodeDir, { recursive: true });
+    fs.writeFileSync(configPath, JSON.stringify(all, null, 2));
+  } catch (err) {
+    vscode.window.showErrorMessage(`Metaflow: could not save run config — ${err.message}`);
+  }
+}
+
+/**
+ * Build the CLI arguments (everything after the script path) for a flow run.
+ * Returns a string array: ["--no-pylint", "run", "--with=batch", "--num_samples", "100", ...]
+ */
+function buildFlowRunArgs(msg) {
+  const args = ['--no-pylint', 'run'];
+
+  // Backend
+  if (msg.backend === 'batch')      args.push('--with=batch');
+  else if (msg.backend === 'kubernetes') args.push('--with=kubernetes');
+
+  // Metaflow profile
+  const profile = (msg.backendOpts?.profile || '').trim();
+  if (profile && profile !== 'default') {
+    args.push('--profile', profile);
+  }
+
+  // Tags
+  const tags = (msg.backendOpts?.tags || '').trim();
+  if (tags) {
+    for (const tag of tags.split(',')) {
+      const t = tag.trim();
+      if (t) args.push('--tag', t);
+    }
+  }
+
+  // Parameters — only emit if the user provided a non-empty value
+  for (const param of (msg.params || [])) {
+    const val = String(param.value ?? '').trim();
+    if (val !== '') {
+      args.push(`--${param.name}`, val);
+    }
+  }
+
+  return args;
+}
+
+/**
+ * Validate and launch a flow run either as a VS Code Task or a debug session.
+ * @param {object}             msg           The message from the webview.
+ * @param {boolean}            withDebugger  True → start a Python debug session.
+ * @param {vscode.ExtensionContext} context
+ * @param {RunConfigViewProvider}  viewProvider  Used to post status back to the webview.
+ */
+async function launchFlow(msg, withDebugger, context, viewProvider) {
+  // ── 1. Pre-run validation ──────────────────────────────────────────────────
+  let doc;
+  try {
+    doc = await vscode.workspace.openTextDocument(msg.uri);
+  } catch (err) {
+    viewProvider.postMessage({
+      type: 'runStatus', status: 'error',
+      message: `Cannot open flow file: ${err.message}`,
+    });
+    return;
+  }
+
+  try {
+    const diagnostics = await analyzeDocument(doc);
+    const errors = (diagnostics || []).filter(d => d.severity !== 'warning');
+    if (errors.length > 0) {
+      // Surface diagnostics in the Problems panel
+      vscode.commands.executeCommand('workbench.actions.view.problems');
+      const errMsg = `${errors.length} error(s) found in flow — fix them before running.`;
+      vscode.window.showErrorMessage(`Metaflow: ${errMsg}`);
+      viewProvider.postMessage({
+        type: 'runStatus', status: 'error', message: errMsg,
+      });
+      return;
+    }
+  } catch (_) { /* diagnostics failure is non-blocking */ }
+
+  const args = buildFlowRunArgs(msg);
+  const pythonPath = await resolvePythonPath();
+
+  if (withDebugger) {
+    // ── 2a. Debug session ────────────────────────────────────────────────────
+    const debugConfig = {
+      type:    'python',
+      request: 'launch',
+      name:    `Metaflow: Debug ${msg.className}`,
+      program: msg.uri,
+      // args starts from "--no-pylint" (everything after the script)
+      args,
+      console:    'integratedTerminal',
+      justMyCode: false,
+    };
+    // Inject Metaflow env vars so the debug session inherits the same profile
+    const cfg    = vscode.workspace.getConfiguration('metaflow');
+    const svcUrl = cfg.get('serviceUrl',    '').trim();
+    const mfHome = cfg.get('metaflowHome',  '').trim();
+    const mfProf = cfg.get('metaflowProfile', '').trim();
+    const env    = {};
+    if (mfHome) env['METAFLOW_HOME']    = mfHome;
+    if (mfProf) env['METAFLOW_PROFILE'] = mfProf;
+    if (svcUrl) {
+      env['METAFLOW_DEFAULT_METADATA'] = 'service';
+      env['METAFLOW_SERVICE_URL']      = svcUrl;
+    }
+    if (Object.keys(env).length > 0) debugConfig.env = env;
+
+    const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(msg.uri));
+    try {
+      await vscode.debug.startDebugging(folder, debugConfig);
+      viewProvider.postMessage({
+        type: 'runStatus', status: 'success', message: 'Debug session started.',
+      });
+    } catch (err) {
+      viewProvider.postMessage({
+        type: 'runStatus', status: 'error', message: `Debug failed: ${err.message}`,
+      });
+    }
+
+  } else {
+    // ── 2b. VS Code Task ─────────────────────────────────────────────────────
+    // Build environment for the task shell
+    const cfg    = vscode.workspace.getConfiguration('metaflow');
+    const svcUrl = cfg.get('serviceUrl',    '').trim();
+    const mfHome = cfg.get('metaflowHome',  '').trim();
+    const mfProf = cfg.get('metaflowProfile', '').trim();
+    const taskEnv = { ...process.env };
+    if (mfHome) taskEnv['METAFLOW_HOME']    = mfHome;
+    if (mfProf) taskEnv['METAFLOW_PROFILE'] = mfProf;
+    if (svcUrl) {
+      taskEnv['METAFLOW_DEFAULT_METADATA'] = 'service';
+      taskEnv['METAFLOW_SERVICE_URL']      = svcUrl;
+    }
+
+    // Build a safe shell command string
+    const quotedPy   = `"${pythonPath.replace(/"/g, '\\"')}"`;
+    const quotedFile = `"${msg.uri.replace(/"/g, '\\"')}"`;
+    // Quote each arg that contains spaces
+    const quotedArgs = args.map(a => (a.includes(' ') ? `"${a}"` : a)).join(' ');
+    const shellCmd   = `${quotedPy} ${quotedFile} ${quotedArgs}`;
+
+    const shellExec = new vscode.ShellExecution(shellCmd, {
+      cwd: path.dirname(msg.uri),
+      env: taskEnv,
+    });
+
+    const task = new vscode.Task(
+      { type: 'shell' },
+      vscode.TaskScope.Workspace,
+      `Run ${msg.className}`,
+      'Metaflow',
+      shellExec
+    );
+    task.presentationOptions = {
+      reveal: vscode.TaskRevealKind.Always,
+      panel:  vscode.TaskPanelKind.New,
+      focus:  true,
+    };
+
+    try {
+      await vscode.tasks.executeTask(task);
+      viewProvider.postMessage({
+        type: 'runStatus', status: 'success', message: `Running ${msg.className} in terminal…`,
+      });
+    } catch (err) {
+      viewProvider.postMessage({
+        type: 'runStatus', status: 'error', message: `Launch failed: ${err.message}`,
+      });
+    }
+  }
+}
+
+/** Generate the HTML document served to the Run Configuration webview panel. */
+function getRunWebviewHtml(webview, context) {
+  const scriptUri = webview.asWebviewUri(
+    vscode.Uri.file(path.join(context.extensionPath, 'media', 'run-view.js'))
+  );
+  const styleUri = webview.asWebviewUri(
+    vscode.Uri.file(path.join(context.extensionPath, 'media', 'run-view.css'))
+  );
+  const nonce = generateNonce();
+  const csp   = webview.cspSource;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'none';
+             style-src ${csp} 'unsafe-inline';
+             script-src 'nonce-${nonce}' ${csp};
+             img-src ${csp} data:;
+             font-src ${csp};">
+  <link rel="stylesheet" href="${styleUri}">
+  <title>Metaflow Run Configuration</title>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
+</body>
+</html>`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -845,6 +1243,24 @@ async function activate(context) {
     })
   );
 
+  // Register the sidebar WebviewViewProvider — this creates the "Run Configuration"
+  // section inside the Metaflow activity-bar panel alongside the Artifact Browser.
+  runConfigProvider = new RunConfigViewProvider(context);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(
+      RunConfigViewProvider.viewId,
+      runConfigProvider,
+      { webviewOptions: { retainContextWhenHidden: true } }
+    )
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('metaflow.openRunConfig', () => {
+      // Focus the sidebar section — VS Code handles revealing the panel.
+      vscode.commands.executeCommand('metaflowRunConfig.focus');
+    })
+  );
+
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   statusBar.text    = '$(type-hierarchy) Metaflow';
   statusBar.command = 'metaflow.openDagView';
@@ -1021,6 +1437,7 @@ function deactivate() {
     dagPanel.dispose();
     dagPanel = null;
   }
+  runConfigProvider = null;   // WebviewView is owned by VS Code; no explicit dispose needed.
   diagnosticsEnabled = false;
   if (serverProcess) {
     serverProcess.kill();

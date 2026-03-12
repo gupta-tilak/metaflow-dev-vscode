@@ -188,6 +188,33 @@ def main():
             except Exception as e:
                 response = {'id': req_id, 'error': str(e)}
 
+        # ── discover_flows ────────────────────────────────────────────────────
+        elif method == 'discover_flows':
+            try:
+                from run_manager import discover_flows
+                flows_in_ws = discover_flows(params.get('workspace_path', ''))
+                response = {'id': req_id, 'flows': flows_in_ws}
+            except Exception as e:
+                response = {'id': req_id, 'error': str(e)}
+
+        # ── get_parameters ────────────────────────────────────────────────────
+        elif method == 'get_parameters':
+            try:
+                from run_manager import get_parameters
+                parameters = get_parameters(params.get('uri', ''))
+                response = {'id': req_id, 'parameters': parameters}
+            except Exception as e:
+                response = {'id': req_id, 'error': str(e)}
+
+        # ── get_backend_decorators ────────────────────────────────────────────
+        elif method == 'get_backend_decorators':
+            try:
+                from run_manager import get_backend_decorators
+                decorators = get_backend_decorators(params.get('uri', ''))
+                response = {'id': req_id, 'decorators': decorators}
+            except Exception as e:
+                response = {'id': req_id, 'error': str(e)}
+
         # ── unknown method ────────────────────────────────────────────────────
         else:
             response = {'id': req_id, 'error': 'Unknown method: {}'.format(method)}

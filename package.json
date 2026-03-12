@@ -11,7 +11,8 @@
     "onLanguage:python",
     "onCommand:extension.runPythonFunction",
     "onCommand:extension.spinPythonFunction",
-    "onCommand:metaflow.openDagView"
+    "onCommand:metaflow.openDagView",
+    "onView:metaflowArtifactBrowser"
   ],
   "repository": {
     "type": "git",
@@ -19,6 +20,24 @@
   },
   "main": "./extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id":    "metaflow-sidebar",
+          "title": "Metaflow",
+          "icon":  "media/metaflow-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "metaflow-sidebar": [
+        {
+          "id":               "metaflowArtifactBrowser",
+          "name":             "Artifact Browser",
+          "contextualTitle": "Metaflow Artifact Browser"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "extension.runPythonFunction",
@@ -35,9 +54,55 @@
         "title": "Metaflow: Open DAG Viewer",
         "category": "Metaflow",
         "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "metaflow.artifactBrowser.refresh",
+        "title": "Refresh",
+        "category": "Metaflow",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "metaflow.artifactBrowser.refreshFlow",
+        "title": "Metaflow: Refresh Flow Runs",
+        "category": "Metaflow",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "metaflow.artifactBrowser.openArtifact",
+        "title": "Metaflow: Open Artifact Value",
+        "category": "Metaflow"
+      },
+      {
+        "command": "metaflow.artifactBrowser.copyArtifactPath",
+        "title": "Metaflow: Copy Artifact Path",
+        "category": "Metaflow"
       }
     ],
     "menus": {
+      "view/title": [
+        {
+          "command": "metaflow.artifactBrowser.refresh",
+          "when": "view == metaflowArtifactBrowser",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "metaflow.artifactBrowser.refreshFlow",
+          "when": "view == metaflowArtifactBrowser && viewItem == flow",
+          "group": "inline"
+        },
+        {
+          "command": "metaflow.artifactBrowser.openArtifact",
+          "when": "view == metaflowArtifactBrowser && viewItem == artifact",
+          "group": "1_open"
+        },
+        {
+          "command": "metaflow.artifactBrowser.copyArtifactPath",
+          "when": "view == metaflowArtifactBrowser && viewItem == artifact",
+          "group": "2_copy"
+        }
+      ],
       "editor/title": [
         {
           "command": "metaflow.openDagView",
@@ -100,6 +165,23 @@
           "type": "boolean",
           "default": false,
           "description": "Automatically open the DAG viewer when a Metaflow flow file is opened."
+        },
+        "metaflow.artifactBrowser.maxRuns": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Maximum number of runs shown per flow in the Artifact Browser (newest first)."
+        },
+        "metaflow.metaflowHome": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Sets `METAFLOW_HOME` for the Metaflow server subprocess. Use this with `metaflow-dev`: set it to the `.devtools` directory printed by `metaflow-dev up` (e.g. `/Users/you/.../devtools/.devtools`)."
+        },
+        "metaflow.metaflowProfile": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Sets `METAFLOW_PROFILE` for the Metaflow server subprocess. Use this with `metaflow-dev`: set it to `local` (or whatever profile `metaflow-dev shell` uses)."
         }
       }
     }

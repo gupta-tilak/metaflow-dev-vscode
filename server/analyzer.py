@@ -16,18 +16,52 @@ extract_dag
                "params": {"uri": "...", "text": "..."}}
     Response: {"id": "req-002", "dag": {...}}
 
+list_flows
+    Request:  {"id": "req-003", "method": "list_flows", "params": {}}
+    Response: {"id": "req-003", "flows": [{name, latest_run_id, ...}]}
+
+list_runs
+    Request:  {"id": "req-004", "method": "list_runs",
+               "params": {"flow_name": "MyFlow", "limit": 10}}
+    Response: {"id": "req-004", "runs": [{id, status, created_at, ...}]}
+
+list_steps
+    Request:  {"id": "req-005", "method": "list_steps",
+               "params": {"flow_name": "MyFlow", "run_id": "1"}}
+    Response: {"id": "req-005", "steps": [{name, task_count}]}
+
+list_tasks
+    Request:  {"id": "req-006", "method": "list_tasks",
+               "params": {"flow_name": "MyFlow", "run_id": "1", "step_name": "start"}}
+    Response: {"id": "req-006", "tasks": [{id, finished_at, successful}]}
+
+list_artifacts
+    Request:  {"id": "req-007", "method": "list_artifacts",
+               "params": {"flow_name": "MyFlow", "run_id": "1",
+                          "step_name": "start",  "task_id": "1"}}
+    Response: {"id": "req-007", "artifacts": [{name}]}
+
+get_artifact_value
+    Request:  {"id": "req-008", "method": "get_artifact_value",
+               "params": {"flow_name": "MyFlow", "run_id": "1",
+                          "step_name": "start",  "task_id": "1",
+                          "artifact_name": "my_var"}}
+    Response: {"id": "req-008", "artifact": {text, truncated, type_name}}
+
 Error (any method):
     {"id": "req-001", "error": "..."}
 """
 import sys
 import json
 import os
+import concurrent.futures
 
 # Ensure the server directory is on the path so siblings can be imported
 sys.path.insert(0, os.path.dirname(__file__))
 
 from flow_checker import check_flow
 from dag_extractor import extract_dag
+import artifact_browser
 
 
 def main():
@@ -68,6 +102,89 @@ def main():
                     response = {'id': req_id, 'dag': dag}
             except SyntaxError as e:
                 response = {'id': req_id, 'error': 'SyntaxError: {}'.format(e)}
+            except Exception as e:
+                response = {'id': req_id, 'error': str(e)}
+
+        # ── list_flows ────────────────────────────────────────────────────────
+        elif method == 'list_flows':
+            try:
+                flows    = artifact_browser.list_flows()
+                response = {'id': req_id, 'flows': flows}
+            except Exception as e:
+                response = {'id': req_id, 'error': str(e)}
+
+        # ── list_runs ─────────────────────────────────────────────────────────
+        elif method == 'list_runs':
+            try:
+                runs     = artifact_browser.list_runs(
+                    params.get('flow_name', ''),
+                    int(params.get('limit', 10)),
+                )
+                response = {'id': req_id, 'runs': runs}
+            except Exception as e:
+                response = {'id': req_id, 'error': str(e)}
+
+        # ── list_steps ────────────────────────────────────────────────────────
+        elif method == 'list_steps':
+            try:
+                steps    = artifact_browser.list_steps(
+                    params.get('flow_name', ''),
+                    params.get('run_id', ''),
+                )
+                response = {'id': req_id, 'steps': steps}
+            except Exception as e:
+                response = {'id': req_id, 'error': str(e)}
+
+        # ── list_tasks ────────────────────────────────────────────────────────
+        elif method == 'list_tasks':
+            try:
+                tasks    = artifact_browser.list_tasks(
+                    params.get('flow_name', ''),
+                    params.get('run_id', ''),
+                    params.get('step_name', ''),
+                )
+                response = {'id': req_id, 'tasks': tasks}
+            except Exception as e:
+                response = {'id': req_id, 'error': str(e)}
+
+        # ── list_artifacts ────────────────────────────────────────────────────
+        elif method == 'list_artifacts':
+            try:
+                artifacts = artifact_browser.list_artifacts(
+                    params.get('flow_name', ''),
+                    params.get('run_id', ''),
+                    params.get('step_name', ''),
+                    params.get('task_id', ''),
+                )
+                response = {'id': req_id, 'artifacts': artifacts}
+            except Exception as e:
+                response = {'id': req_id, 'error': str(e)}
+
+        # ── get_artifact_value ────────────────────────────────────────────────
+        # Wrapped in a thread so a slow/hung S3 fetch cannot block the entire
+        # server (which would also stall diagnostics and DAG extraction).
+        elif method == 'get_artifact_value':
+            try:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                    future = pool.submit(
+                        artifact_browser.get_artifact_value,
+                        params.get('flow_name', ''),
+                        params.get('run_id', ''),
+                        params.get('step_name', ''),
+                        params.get('task_id', ''),
+                        params.get('artifact_name', ''),
+                    )
+                    try:
+                        art      = future.result(timeout=20)
+                        response = {'id': req_id, 'artifact': art}
+                    except concurrent.futures.TimeoutError:
+                        response = {
+                            'id':    req_id,
+                            'error': (
+                                'Artifact fetch timed out after 20 s — '
+                                'the value may be stored on slow remote storage.'
+                            ),
+                        }
             except Exception as e:
                 response = {'id': req_id, 'error': str(e)}
 

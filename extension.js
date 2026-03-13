@@ -190,7 +190,7 @@ function openDagPanel(document, context) {
 
     dagPanel.webview.html = getDagWebviewHtml(dagPanel.webview, context);
 
-    dagPanel.webview.onDidReceiveMessage(msg => {
+    dagPanel.webview.onDidReceiveMessage(async msg => {
       if (msg.type === 'ready') {
         refreshDagPanel(document);
       } else if (msg.type === 'navigateToStep') {
@@ -203,17 +203,11 @@ function openDagPanel(document, context) {
         }
       } else if (msg.type === 'debugStep') {
         if (dagCurrentFile) {
-          vscode.debug.startDebugging(
-            vscode.workspace.getWorkspaceFolder(vscode.Uri.file(dagCurrentFile)),
-            {
-              type:    'python',
-              name:    'Metaflow: debug ' + msg.step,
-              request: 'launch',
-              program: dagCurrentFile,
-              args:    ['spin', msg.step],
-              console: 'integratedTerminal',
-            }
-          );
+          await launchStepDebug({
+            uri:       dagCurrentFile,
+            stepName:  msg.step,
+            className: path.basename(dagCurrentFile, '.py'),
+          });
         }
       }
     });
@@ -292,6 +286,109 @@ function generateNonce() {
   let n = '';
   for (let i = 0; i < 32; i++) n += chars[Math.floor(Math.random() * chars.length)];
   return n;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CodeActionProvider — "🐛 Debug Metaflow step" lightbulb / right-click action
+// ─────────────────────────────────────────────────────────────────────────────
+
+class MetaflowDebugActionProvider {
+  static providedCodeActionKinds = [vscode.CodeActionKind.Empty];
+
+  provideCodeActions(document, range) {
+    if (document.languageId !== 'python') return;
+
+    // Quick pre-check: is this file a Metaflow flow?
+    const text = document.getText();
+    if (!text.includes('FlowSpec') || !text.includes('@step')) return;
+
+    // Find which @step method the cursor is in using a fast regex scan
+    const cursorLine = range.start.line;
+    const stepInfo   = this._findStepAtLine(text, cursorLine);
+    if (!stepInfo) return;
+
+    const action = new vscode.CodeAction(
+      `🐛 Debug Metaflow step: ${stepInfo.name}`,
+      vscode.CodeActionKind.Empty
+    );
+    action.command = {
+      command:   'metaflow.debugStep',
+      title:     'Debug Metaflow Step',
+      arguments: [{
+        uri:       document.uri.fsPath,
+        stepName:  stepInfo.name,
+        className: this._findFlowName(text),
+      }],
+    };
+    action.isPreferred = false;
+    return [action];
+  }
+
+  /**
+   * Find the @step-decorated method that contains `cursorLine` (0-indexed).
+   * Returns { name, startLine, endLine } or null.
+   */
+  _findStepAtLine(source, cursorLine) {
+    const lines = source.split('\n');
+    let inStepBlock = false;
+    let stepName    = null;
+    let stepStart   = -1;
+    let indentLevel = null;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+
+      if (!inStepBlock) {
+        // Look for @step decorator
+        if (/^\s*@step\s*$/.test(line)) {
+          inStepBlock = true;
+          stepStart   = i;
+          continue;
+        }
+      } else {
+        // After @step, look for the def line
+        const defMatch = /^(\s*)def\s+(\w+)\s*\(/.exec(line);
+        if (defMatch) {
+          stepName    = defMatch[2];
+          indentLevel = defMatch[1].length;
+          continue;
+        }
+        // We have a name — check if cursor is in this method body
+        if (stepName !== null) {
+          // Method ends when we see a line at the same or lesser indent (and non-empty)
+          if (i > stepStart + 1 && line.trim().length > 0) {
+            const lineIndent = line.match(/^(\s*)/)[1].length;
+            if (lineIndent <= indentLevel && !/^\s*(#|@)/.test(line)) {
+              // Past the end of this step
+              if (cursorLine >= stepStart && cursorLine < i) {
+                return { name: stepName, startLine: stepStart, endLine: i - 1 };
+              }
+              // Reset and check if this line is a new @step
+              inStepBlock = /^\s*@step\s*$/.test(line);
+              stepName    = null;
+              stepStart   = inStepBlock ? i : -1;
+              indentLevel = null;
+              continue;
+            }
+          }
+          // Check if cursor is past file end
+          if (i === lines.length - 1 && cursorLine >= stepStart) {
+            return { name: stepName, startLine: stepStart, endLine: i };
+          }
+        }
+      }
+    }
+    // Handle last step reaching EOF
+    if (stepName && cursorLine >= stepStart) {
+      return { name: stepName, startLine: stepStart, endLine: lines.length - 1 };
+    }
+    return null;
+  }
+
+  _findFlowName(source) {
+    const m = /class\s+(\w+)\s*\(\s*FlowSpec\s*\)/.exec(source);
+    return m ? m[1] : 'Flow';
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -446,6 +543,34 @@ class RunConfigViewProvider {
       case 'openArtifactBrowser':
         vscode.commands.executeCommand('metaflowArtifactBrowser.focus');
         break;
+
+      case 'getSteps': {
+        // Reuse extract_dag — it already returns step names and decorators
+        try {
+          const doc    = await vscode.workspace.openTextDocument(msg.uri);
+          const result = await sendServerRequest('extract_dag', {
+            uri:  msg.uri,
+            text: doc.getText(),
+          });
+          const steps = (result.dag?.steps || []).map(s => ({
+            name:       s.name,
+            decorators: s.decorators || [],
+          }));
+          this.postMessage({ type: 'steps', steps, uri: msg.uri });
+        } catch (_) {
+          this.postMessage({ type: 'steps', steps: [], uri: msg.uri });
+        }
+        break;
+      }
+
+      case 'debugStep': {
+        await launchStepDebug({
+          uri:       msg.uri,
+          stepName:  msg.stepName,
+          className: msg.className,
+        });
+        break;
+      }
     }
   }
 }
@@ -522,6 +647,68 @@ function buildFlowRunArgs(msg) {
   }
 
   return args;
+}
+
+/**
+ * Launch a VS Code Python debug session scoped to a single Metaflow step.
+ *
+ * @param {{ uri: string, stepName: string, className: string }} opts
+ */
+async function launchStepDebug({ uri, stepName, className }) {
+  const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(uri));
+  if (!folder) {
+    vscode.window.showErrorMessage('Metaflow: no workspace folder found.');
+    return;
+  }
+
+  const args = ['--no-pylint', 'run', '--step', stepName, '--max-workers', '1'];
+
+  const debugConfig = {
+    type:       'python',
+    request:    'launch',
+    name:       `Metaflow: Debug ${className} → ${stepName}`,
+    program:    uri,
+    args,
+    console:    'integratedTerminal',
+    justMyCode: false,
+    subProcess: true,   // CRITICAL: Metaflow spawns a subprocess per step
+  };
+
+  // Inject Metaflow environment variables from settings (same as launchFlow)
+  const cfg    = vscode.workspace.getConfiguration('metaflow');
+  const svcUrl = cfg.get('serviceUrl',    '').trim();
+  const mfHome = cfg.get('metaflowHome',  '').trim();
+  const mfProf = cfg.get('metaflowProfile', '').trim();
+  const env    = {};
+  if (mfHome) env['METAFLOW_HOME']    = mfHome;
+  if (mfProf) env['METAFLOW_PROFILE'] = mfProf;
+  if (svcUrl) {
+    env['METAFLOW_DEFAULT_METADATA'] = 'service';
+    env['METAFLOW_SERVICE_URL']      = svcUrl;
+  }
+  if (Object.keys(env).length > 0) debugConfig.env = env;
+
+  try {
+    const started = await vscode.debug.startDebugging(folder, debugConfig);
+    if (!started) {
+      vscode.window.showErrorMessage(
+        `Metaflow: could not start debugger for step "${stepName}". ` +
+        'Ensure the Python extension (ms-python.python) is installed.'
+      );
+    } else {
+      // Notify the Run Config sidebar if it's open
+      runConfigProvider?.postMessage({
+        type: 'runStatus', status: 'success',
+        message: `Debug session started for step "${stepName}".`,
+      });
+    }
+  } catch (err) {
+    vscode.window.showErrorMessage(`Metaflow: debug launch failed — ${err.message}`);
+    runConfigProvider?.postMessage({
+      type: 'runStatus', status: 'error',
+      message: `Debug failed: ${err.message}`,
+    });
+  }
 }
 
 /**
@@ -1259,6 +1446,75 @@ async function activate(context) {
       // Focus the sidebar section — VS Code handles revealing the panel.
       vscode.commands.executeCommand('metaflowRunConfig.focus');
     })
+  );
+
+  // ── metaflow.debugStep — command palette / CodeAction / keybinding entry point ──
+  context.subscriptions.push(
+    vscode.commands.registerCommand('metaflow.debugStep', async (opts) => {
+      // opts may be { uri, stepName, className } when called programmatically,
+      // or undefined when triggered from the command palette.
+
+      let uri, stepName, className;
+
+      if (opts && opts.stepName) {
+        // Called programmatically (e.g. from CodeActionProvider)
+        ({ uri, stepName, className } = opts);
+      } else {
+        // Called from command palette — discover steps interactively
+        const editor = vscode.window.activeTextEditor;
+        if (!editor || editor.document.languageId !== 'python') {
+          vscode.window.showWarningMessage('Metaflow: open a Python flow file first.');
+          return;
+        }
+        uri = editor.document.uri.fsPath;
+        className = path.basename(uri, '.py');
+
+        // Use extract_dag to get step list (reuse existing server infra)
+        let steps = [];
+        try {
+          const dag = await extractDag(editor.document);
+          steps = (dag && dag.steps) ? dag.steps : [];
+        } catch (_) {}
+
+        if (steps.length === 0) {
+          vscode.window.showWarningMessage('Metaflow: no @step methods found in this file.');
+          return;
+        }
+
+        // If cursor is inside a step, pre-select it
+        const cursorLine = editor.selection.active.line;
+        const cursorStep = steps.find(
+          s => cursorLine >= s.line && cursorLine <= s.line_end
+        );
+
+        const items = steps.map(s => ({
+          label:       s.name,
+          description: s.decorators.length > 0 ? s.decorators.map(d => `@${d}`).join(' ') : '',
+          detail:      `Line ${s.line + 1}–${s.line_end + 1}`,
+          step:        s,
+        }));
+
+        const picked = await vscode.window.showQuickPick(items, {
+          placeHolder:        'Select a Metaflow step to debug',
+          title:              `Debug step in ${className}`,
+          activeItems:        cursorStep ? [items.find(i => i.label === cursorStep.name)] : [],
+          matchOnDescription: true,
+        });
+        if (!picked) return;
+        stepName = picked.label;
+      }
+
+      await launchStepDebug({ uri, stepName, className });
+    })
+  );
+
+  // ── CodeActionProvider — lightbulb and right-click "Debug this step" ──
+  context.subscriptions.push(
+    vscode.languages.registerCodeActionsProvider(
+      { language: 'python', scheme: 'file' },
+      new MetaflowDebugActionProvider(),
+      { providedCodeActionKinds: MetaflowDebugActionProvider.providedCodeActionKinds }
+    )
   );
 
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);

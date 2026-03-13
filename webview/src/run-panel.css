@@ -424,6 +424,39 @@ body {
   min-width: 120px;
 }
 
+/* ── Step debug row ─────────────────────────────────────────────────────────── */
+
+.step-debug-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.step-select {
+  flex: 1;
+  background: var(--vscode-dropdown-background);
+  color: var(--vscode-dropdown-foreground);
+  border: 1px solid var(--vscode-dropdown-border, rgba(128, 128, 128, 0.35));
+  border-radius: 3px;
+  padding: 4px 6px;
+  font-size: 12px;
+  font-family: inherit;
+  min-width: 0;
+  outline: none;
+}
+
+.step-select:focus {
+  border-color: var(--vscode-focusBorder);
+}
+
+.step-debug-row .debug-btn {
+  flex: 0 0 auto;
+  min-width: unset;
+}
+
 /* ── Status bar ─────────────────────────────────────────────────────────────── */
 
 .status-bar {

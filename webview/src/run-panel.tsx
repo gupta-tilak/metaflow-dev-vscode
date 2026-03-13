@@ -13,10 +13,13 @@
  *   OUT  { type: "saveConfig",           uri, config }
  *   OUT  { type: "runFlow",              uri, className, params, backend, backendOpts }
  *   OUT  { type: "debugFlow",            uri, className, params, backend, backendOpts }
+ *   OUT  { type: "getSteps",             uri }
+ *   OUT  { type: "debugStep",            uri, className, stepName }
  *   OUT  { type: "openDagView",          uri }
  *   OUT  { type: "openArtifactBrowser" }
  *
  *   IN   { type: "flows",            flows, activeUri? }
+ *   IN   { type: "steps",            steps, uri }
  *   IN   { type: "parameters",       parameters, uri }
  *   IN   { type: "backendDecorators",decorators, uri }
  *   IN   { type: "savedConfig",      config, uri }
@@ -200,6 +203,8 @@ export default function App() {
   const [status,            setStatus]            = useState<StatusMsg>({ kind: "idle" });
   const [loading,           setLoading]           = useState<boolean>(true);
   const [configDirty,       setConfigDirty]       = useState<boolean>(false);
+  const [dagSteps,          setDagSteps]          = useState<{ name: string; decorators: string[] }[]>([]);
+  const [selectedStep,      setSelectedStep]      = useState<string>('');
 
   // Stable URI ref so async callbacks can guard against stale state.
   const selectedUriRef = useRef<string | null>(null);
@@ -232,6 +237,7 @@ export default function App() {
             vscode.postMessage({ type: "getParameters",        uri });
             vscode.postMessage({ type: "getBackendDecorators", uri });
             vscode.postMessage({ type: "loadConfig",           uri });
+            vscode.postMessage({ type: "getSteps",             uri });
           } else {
             setParameters([]);
             setParamValues({});
@@ -272,6 +278,14 @@ export default function App() {
           break;
         }
 
+        case "steps": {
+          if ((msg.uri as string) !== selectedUriRef.current) break;
+          const incoming = (msg.steps as { name: string; decorators: string[] }[]) ?? [];
+          setDagSteps(incoming);
+          setSelectedStep(incoming[0]?.name ?? '');
+          break;
+        }
+
         case "runStatus": {
           setStatus({
             kind:    msg.status as StatusKind,
@@ -299,12 +313,15 @@ export default function App() {
     setProfile("");
     setTags("");
     setConfigDirty(false);
+    setDagSteps([]);
+    setSelectedStep('');
     if (idx >= 0 && idx < flows.length) {
       const uri = flows[idx].file;
       selectedUriRef.current = uri;
       vscode.postMessage({ type: "getParameters",        uri });
       vscode.postMessage({ type: "getBackendDecorators", uri });
       vscode.postMessage({ type: "loadConfig",           uri });
+      vscode.postMessage({ type: "getSteps",             uri });
     }
   }
 
@@ -593,6 +610,36 @@ export default function App() {
         >
           🐛 Run w/ Debugger
         </button>
+        {dagSteps.length > 0 && (
+          <div className="step-debug-row">
+            <select
+              className="step-select"
+              value={selectedStep}
+              onChange={e => setSelectedStep(e.target.value)}
+            >
+              {dagSteps.map(s => (
+                <option key={s.name} value={s.name}>
+                  {s.name}{s.decorators.length > 0 ? ` (${s.decorators.map(d => `@${d}`).join(' ')})` : ''}
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn btn-secondary debug-btn"
+              disabled={!selectedStep || status.kind === 'running'}
+              onClick={() => {
+                setStatus({ kind: 'running', message: `Starting debug for step "${selectedStep}"…` });
+                vscode.postMessage({
+                  type:      'debugStep',
+                  uri:       selectedFlow!.file,
+                  className: selectedFlow!.class_name,
+                  stepName:  selectedStep,
+                });
+              }}
+            >
+              🐛 Debug Step
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ── Status bar ────────────────────────────────────────────────────── */}

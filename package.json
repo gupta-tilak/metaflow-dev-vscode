@@ -13,6 +13,7 @@
     "onCommand:extension.spinPythonFunction",
     "onCommand:metaflow.openDagView",
     "onCommand:metaflow.openRunConfig",
+    "onCommand:metaflow.debugStep",
     "onView:metaflowArtifactBrowser"
   ],
   "repository": {
@@ -89,6 +90,12 @@
         "title": "Metaflow: Open Run Configuration",
         "category": "Metaflow",
         "icon": "$(play-circle)"
+      },
+      {
+        "command": "metaflow.debugStep",
+        "title": "Metaflow: Debug Step",
+        "category": "Metaflow",
+        "icon": "$(debug-start)"
       }
     ],
     "menus": {
@@ -126,6 +133,11 @@
           "command": "metaflow.openRunConfig",
           "when": "resourceLangId == python",
           "group": "navigation"
+        },
+        {
+          "command": "metaflow.debugStep",
+          "when": "resourceLangId == python",
+          "group": "navigation"
         }
       ],
       "editor/context": [
@@ -146,6 +158,11 @@
         },
         {
           "command": "extension.spinPythonFunction",
+          "when": "resourceLangId == python",
+          "group": "metaflow"
+        },
+        {
+          "command": "metaflow.debugStep",
           "when": "resourceLangId == python",
           "group": "metaflow"
         }
@@ -174,6 +191,12 @@
         "command": "metaflow.openRunConfig",
         "key": "ctrl+alt+l",
         "mac": "cmd+alt+l",
+        "when": "editorLangId == python"
+      },
+      {
+        "command": "metaflow.debugStep",
+        "key": "ctrl+alt+g",
+        "mac": "cmd+alt+g",
         "when": "editorLangId == python"
       }
     ],

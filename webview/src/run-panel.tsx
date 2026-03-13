@@ -405,13 +405,6 @@ export default function App() {
 
       {/* ── Header / flow selector ─────────────────────────────────────────── */}
       <div className="run-section run-header">
-        <div className="run-header-top">
-          <h2 className="run-title">
-            <span className="run-title-icon">▶</span>
-            Metaflow Run Configuration
-          </h2>
-        </div>
-
         <div className="flow-selector-row">
           <label className="flow-selector-label">Flow</label>
           <select

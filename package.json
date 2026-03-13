@@ -34,15 +34,15 @@
     "views": {
       "metaflow-sidebar": [
         {
-          "id":               "metaflowArtifactBrowser",
-          "name":             "Artifact Browser",
-          "contextualTitle": "Metaflow Artifact Browser"
-        },
-        {
           "id":              "metaflowRunConfig",
           "name":            "Run Configuration",
           "contextualTitle": "Metaflow Run Configuration",
           "type":            "webview"
+        },
+        {
+          "id":               "metaflowArtifactBrowser",
+          "name":             "Artifact Browser",
+          "contextualTitle": "Metaflow Artifact Browser"
         }
       ]
     },
